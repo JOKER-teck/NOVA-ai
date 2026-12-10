@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova</title>
+<style>
+:root{--bg:#f6f5fb;--card:#fff;--tx:#1b1a22;--mu:#6b6880;--ac:#6d4aff;--bd:#e2dff0}
+@media (prefers-color-scheme:dark){:root{--bg:#121119;--card:#1c1a26;--tx:#ece9f7;--mu:#a19cba;--ac:#8b70ff;--bd:#2e2b3d}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;max-width:820px;margin:0 auto;padding:12px}
+h1{margin:0 0 8px;font-size:1.5rem;color:var(--ac)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.row button{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:6px 12px;border-radius:999px;cursor:pointer;font:inherit;font-size:.9rem}
+.row button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+#log{flex:1;overflow-y:auto}
+.m{padding:10px 14px;border-radius:14px;margin:8px 0;max-width:90%;width:fit-content;white-space:pre-wrap;overflow-wrap:anywhere}
+.u{background:var(--ac);color:#fff;margin-left:auto}
+.a{background:var(--card);border:1px solid var(--bd)}
+pre{background:#16141f;color:#e8e6f3;padding:12px;border-radius:10px;overflow-x:auto;white-space:pre}
+.bar{display:flex;gap:8px}
+textarea{flex:1;resize:none;height:48px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:12px;padding:10px;font:inherit}
+#go{background:var(--ac);color:#fff;border:0;border-radius:12px;padding:0 18px;font:inherit;cursor:pointer}
+#go:disabled{opacity:.5}
+.src{margin-top:8px;font-size:.85rem;color:var(--mu);white-space:normal}
+.src a{display:block;color:var(--ac)}
+</style>
+</head>
+<body>
+<h1>✦ Nova</h1>
+<div class="row" id="modes"></div>
+<div class="row" id="vitesses"></div>
+<div id="log"></div>
+<div class="bar"><textarea id="q" placeholder="Demande n’importe quoi à Nova…"></textarea><button id="go">Envoyer</button></div>
+<script>
+const MODES={code:"💻 Code",jeu:"🎮 Jeu vidéo",recherche:"🔎 Recherche"};
+const VITESSES={rapide:"⚡ Rapide",equilibre:"⚖️ Équilibré",approfondi:"🧠 Approfondi"};
+let mode="code",vitesse="equilibre";
+const hist={code:[],jeu:[],recherche:[]};
+const $=id=>document.getElementById(id),log=$("log"),q=$("q"),go=$("go");
+const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const fmt=s=>s.split("```").map((x,i)=>i%2?"<pre>"+esc(x.replace(/^[^\n]*\n/,""))+"</pre>":esc(x).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>")).join("");
+
+function boutons(id,liste,actif,choisir){
+  const r=$(id);r.innerHTML="";
+  for(const k in liste){
+    const b=document.createElement("button");b.textContent=liste[k];
+    if(k===actif)b.className="on";
+    b.onclick=()=>{choisir(k);dessiner()};
+    r.appendChild(b);
+  }
+}
+function ajouterSources(d,liste){
+  if(!liste||!liste.length)return;
+  const s=document.createElement("div");s.className="src";s.textContent="Sources :";
+  liste.forEach(x=>{if(!/^https:\/\//.test(x.url))return;const a=document.createElement("a");a.href=x.url;a.target="_blank";a.rel="noopener";a.textContent=x.titre;s.appendChild(a)});
+  d.appendChild(s);
+}
+function bulle(role,texte,sources){
+  const d=document.createElement("div");d.className="m "+(role==="user"?"u":"a");
+  if(role==="user")d.textContent=texte;else{d.innerHTML=fmt(texte);ajouterSources(d,sources)}
+  log.appendChild(d);log.scrollTop=log.scrollHeight;return d;
+}
+function dessiner(){
+  boutons("modes",MODES,mode,k=>mode=k);
+  boutons("vitesses",VITESSES,vitesse,k=>vitesse=k);
+  log.innerHTML="";hist[mode].forEach(m=>bulle(m.role,m.content,m.sources));
+}
+async function envoyer(){
+  const t=q.value.trim();if(!t||go.disabled)return;
+  q.value="";go.disabled=true;
+  const m=mode,h=hist[m];
+  h.push({role:"user",content:t});bulle("user",t);
+  const d=bulle("assistant","Nova réfléchit et cherche…");
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:h,mode:m,vitesse})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error||"Erreur inconnue.");
+    h.push({role:"assistant",content:data.texte,sources:data.sources});d.innerHTML=fmt(data.texte);ajouterSources(d,data.sources);
+  }catch(e){h.pop();d.textContent="⚠️ "+e.message}
+  go.disabled=false;log.scrollTop=log.scrollHeight;
+}
+go.onclick=envoyer;
+q.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();envoyer()}});
+dessiner();
+</script>
+</body>
+</html>
